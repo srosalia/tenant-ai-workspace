@@ -115,7 +115,7 @@ export function WorkspaceApp() {
     };
   }, [activeTenantId, activeRole, loadWorkspace]);
 
-  async function handleSendPrompt(prompt: string) {
+  async function handleSendPrompt(prompt: string): Promise<boolean> {
     setBusy(true);
     setChatError(null);
     setQuotaBlockedMessage(null);
@@ -132,19 +132,21 @@ export function WorkspaceApp() {
         setQuotaBlockedMessage(
           json.error?.message || "Credit quota reached. Upgrade to Pro."
         );
-        return;
+        return false;
       }
 
       if (!res.ok) {
         setChatError(json.error?.message || "Chat request failed.");
-        return;
+        return false;
       }
 
       await loadWorkspace();
+      return true;
     } catch (err) {
       setChatError(
         err instanceof Error ? err.message : "Chat request failed."
       );
+      return false;
     } finally {
       setBusy(false);
     }
@@ -170,7 +172,7 @@ export function WorkspaceApp() {
     }
   }
 
-  async function handleDeleteFact(factId: string) {
+  async function handleDeleteFact(factId: string): Promise<boolean> {
     setBusy(true);
     setMemoryError(null);
     try {
@@ -183,9 +185,10 @@ export function WorkspaceApp() {
         setMemoryError(
           `HTTP ${res.status}: ${json.error?.message || "Delete blocked."}`
         );
-        return;
+        return false;
       }
       await loadWorkspace();
+      return true;
     } finally {
       setBusy(false);
     }

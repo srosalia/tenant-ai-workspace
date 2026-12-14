@@ -95,7 +95,10 @@ describe("Cross-tenant isolation and RBAC guards", () => {
     ).rejects.toBeInstanceOf(TenantIsolationError);
   });
 
-  it("returns HTTP 403 audit proof from /api/audit/isolation", async () => {
+  it("returns HTTP 403 audit proof from /api/audit/isolation with redacted foreign resource ID", async () => {
+    const solsticeFacts = await store.listMemoryFacts(solsticeOwner);
+    expect(solsticeFacts.length).toBeGreaterThan(0);
+
     const req = new Request("http://localhost:3000/api/audit/isolation", {
       method: "POST",
       headers: {
@@ -113,6 +116,16 @@ describe("Cross-tenant isolation and RBAC guards", () => {
     expect(json.probe.code).toBe("TENANT_ISOLATION_VIOLATION");
     expect(json.probe.actorTenantId).toBe("tenant-northstar");
     expect(json.probe.targetTenantId).toBe("tenant-solstice");
+    expect(json.probe.attemptedTargetResource).toBe(
+      "[redacted-foreign-resource]"
+    );
+
+    // Ensure no real foreign fact IDs leak in the 403 audit payload.
+    const serialized = JSON.stringify(json);
+    for (const foreignFact of solsticeFacts) {
+      expect(serialized).not.toContain(foreignFact.id);
+    }
+    expect(serialized).not.toContain("fact-sc-");
   });
 
   it("enforces owner-only role for memory deletion and billing upgrades", async () => {

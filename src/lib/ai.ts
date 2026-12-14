@@ -54,6 +54,11 @@ function classifyMemoryCategory(text: string): MemoryCategory {
   return "general";
 }
 
+const MEMORY_DIRECTIVE_PATTERNS = [
+  /(?:^|[.\n]\s*)(?:remember|save to memory|memorize|store fact)\s*(?:that|:)\s*([^\n]+?)(?:[.!?](?=\s|$)|$)/gi,
+  /(?:^|[.\n]\s*)(?:note that|please note|policy update)\s*[:,-]?\s*([^\n]+?)(?:[.!?](?=\s|$)|$)/gi,
+];
+
 /**
  * Extracts explicit memory directives from user messages, such as:
  * "Remember: our Q4 promo cap is 15%" or "Note that we do not ship on Sundays."
@@ -64,12 +69,8 @@ export function extractMemoryCandidates(
   const results: ExtractedMemoryCandidate[] = [];
   const seen = new Set<string>();
 
-  const patterns = [
-    /(?:^|[.\n]\s*)(?:remember|save to memory|memorize|store fact)\s*(?:that|:)\s*([^\n]+?)(?:[.!?](?=\s|$)|$)/gi,
-    /(?:^|[.\n]\s*)(?:note that|please note|policy update)\s*[:,-]?\s*([^\n]+?)(?:[.!?](?=\s|$)|$)/gi,
-  ];
-
-  for (const regex of patterns) {
+  for (const baseRegex of MEMORY_DIRECTIVE_PATTERNS) {
+    const regex = new RegExp(baseRegex.source, baseRegex.flags);
     let match: RegExpExecArray | null = regex.exec(prompt);
     while (match !== null) {
       const raw = match[1]?.trim().replace(/^["']|["']$/g, "");
@@ -89,6 +90,22 @@ export function extractMemoryCandidates(
   }
 
   return results;
+}
+
+/**
+ * Removes matched memory directives from a prompt and returns any remaining
+ * follow-up task or question (e.g. "Draft a short client update.").
+ */
+export function extractFollowUpPrompt(prompt: string): string {
+  let remaining = prompt;
+  for (const baseRegex of MEMORY_DIRECTIVE_PATTERNS) {
+    const regex = new RegExp(baseRegex.source, baseRegex.flags);
+    remaining = remaining.replace(regex, " ");
+  }
+  return remaining
+    .replace(/^[\s.,;:!?-]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function selectRelevantMemories(
@@ -121,13 +138,21 @@ function selectRelevantMemories(
   return memories.slice(0, 2);
 }
 
-function buildSystemPrompt(tenant: Tenant, memories: MemoryFact[]): string {
+function buildSystemPrompt(
+  tenant: Tenant,
+  memories: MemoryFact[],
+  newlyExtracted: ExtractedMemoryCandidate[] = []
+): string {
+  const existingLines = memories.map(
+    (m, i) => `${i + 1}. [${m.category}] ${m.content}`
+  );
+  const newLines = newlyExtracted.map(
+    (m, i) =>
+      `${memories.length + i + 1}. [${m.category}] (just saved) ${m.content}`
+  );
+  const allLines = [...existingLines, ...newLines];
   const memoryLines =
-    memories.length > 0
-      ? memories
-          .map((m, i) => `${i + 1}. [${m.category}] ${m.content}`)
-          .join("\n")
-      : "No saved memory facts yet.";
+    allLines.length > 0 ? allLines.join("\n") : "No saved memory facts yet.";
 
   return [
     `You are the isolated AI marketing and operations assistant for "${tenant.name}" (${tenant.industry}).`,
@@ -145,7 +170,10 @@ function generateDeterministicDemoReply(
   memories: MemoryFact[],
   extracted: ExtractedMemoryCandidate[]
 ): { reply: string; appliedMemoryIds: string[] } {
-  const selected = selectRelevantMemories(prompt, memories);
+  const followUpTask =
+    extracted.length > 0 ? extractFollowUpPrompt(prompt) : prompt.trim();
+  const selectionQuery = followUpTask || prompt;
+  const selected = selectRelevantMemories(selectionQuery, memories);
   const appliedMemoryIds = selected.map((m) => m.id);
 
   const sections: string[] = [];
@@ -159,35 +187,51 @@ function generateDeterministicDemoReply(
     );
   }
 
-  const trimmedPrompt = prompt.trim();
-  const isMemoryOnlyCommand =
-    extracted.length > 0 &&
-    /^(?:remember|save to memory|memorize|store fact|note that|please note)/i.test(
-      trimmedPrompt
-    ) &&
-    trimmedPrompt.length < 180;
+  const isMemoryOnlyCommand = extracted.length > 0 && followUpTask.length < 4;
 
   if (!isMemoryOnlyCommand) {
-    sections.push(
-      `Draft for ${tenant.name} (${tenant.industry}):`
-    );
+    const taskPrompt = followUpTask || prompt.trim();
+    sections.push(`Draft for ${tenant.name} (${tenant.industry}):`);
 
-    if (selected.length > 0) {
-      const bulletPoints = selected.map(
+    const appliedBullets = [
+      ...extracted.map(
+        (fact) => `- [${fact.category.replace("_", " ")} · new] ${fact.content}`
+      ),
+      ...selected.map(
         (fact) => `- [${fact.category.replace("_", " ")}] ${fact.content}`
-      );
+      ),
+    ];
+
+    if (appliedBullets.length > 0) {
       sections.push(
-        `Applied ${selected.length} isolated tenant memory fact${selected.length === 1 ? "" : "s"}:\n${bulletPoints.join("\n")}`
+        `Applied ${appliedBullets.length} isolated tenant memory fact${appliedBullets.length === 1 ? "" : "s"}:\n${appliedBullets.join("\n")}`
       );
     }
 
     const brandVoice = selected.find((m) => m.category === "brand_voice");
-    const primaryFact =
+    const newFact = extracted[0];
+    const supportingFact =
       selected.find((m) => m.category !== "brand_voice") ?? selected[0];
 
-    if (primaryFact) {
+    if (newFact && supportingFact) {
       sections.push(
-        `Recommended response: Address "${trimmedPrompt.slice(0, 110)}" by leading with "${primaryFact.content}"${
+        `Recommended response for "${taskPrompt.slice(0, 120)}": Lead with "${newFact.content}" alongside "${supportingFact.content}"${
+          brandVoice
+            ? ` while following your brand guide ("${brandVoice.content}").`
+            : "."
+        }`
+      );
+    } else if (newFact) {
+      sections.push(
+        `Recommended response for "${taskPrompt.slice(0, 120)}": Lead with "${newFact.content}"${
+          brandVoice
+            ? ` while following your brand guide ("${brandVoice.content}").`
+            : "."
+        }`
+      );
+    } else if (supportingFact) {
+      sections.push(
+        `Recommended response for "${taskPrompt.slice(0, 120)}": Lead with "${supportingFact.content}"${
           brandVoice
             ? ` while following your brand guide ("${brandVoice.content}").`
             : "."
@@ -195,7 +239,7 @@ function generateDeterministicDemoReply(
       );
     } else {
       sections.push(
-        `Recommended response: "${trimmedPrompt}" — add brand or operations facts in Tenant Memory to tailor future drafts.`
+        `Recommended response: "${taskPrompt}" — add brand or operations facts in Tenant Memory to tailor future drafts.`
       );
     }
   }
@@ -314,7 +358,11 @@ export async function runTenantAiCompletion(params: {
     };
   }
 
-  const systemPrompt = buildSystemPrompt(params.tenant, params.memories);
+  const systemPrompt = buildSystemPrompt(
+    params.tenant,
+    params.memories,
+    extractedMemories
+  );
   const reply =
     provider === "anthropic"
       ? await callAnthropic(systemPrompt, params.prompt)

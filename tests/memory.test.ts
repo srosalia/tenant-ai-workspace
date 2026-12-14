@@ -77,6 +77,52 @@ describe("Tenant memory CRUD and AI memory extraction", () => {
     ).toBe(false);
   });
 
+  it("handles multi-intent Remember prompts by saving memory AND drafting the requested follow-up", async () => {
+    const chatRes = await chatPost(
+      new Request("http://localhost:3000/api/chat", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-id": "tenant-northstar",
+          "x-user-role": "owner",
+        },
+        body: JSON.stringify({
+          prompt:
+            "Remember: our Q4 SLA response target is 30 minutes. Draft a short client update.",
+        }),
+      })
+    );
+    expect(chatRes.status).toBe(201);
+    const chatJson = await chatRes.json();
+
+    // 1. Extracts and saves the memory fact into tenant-northstar.
+    expect(chatJson.extractedFacts).toHaveLength(1);
+    expect(chatJson.extractedFacts[0].tenantId).toBe("tenant-northstar");
+    expect(chatJson.extractedFacts[0].content).toContain(
+      "Q4 SLA response target is 30 minutes"
+    );
+
+    // 2. Reply confirms saved memory AND fulfills the follow-up client update using the new fact.
+    const reply: string = chatJson.assistantMessage.content;
+    expect(reply).toContain("Saved to Northstar Logistics tenant memory");
+    expect(reply).toContain("Draft for Northstar Logistics");
+    expect(reply).toContain("Draft a short client update.");
+    expect(reply).toContain("30 minutes");
+
+    // 3. Fact is persisted in Northstar memory.
+    const memRes = await getMemoryRoute(
+      new Request("http://localhost:3000/api/memory", {
+        headers: { "x-tenant-id": "tenant-northstar", "x-user-role": "owner" },
+      })
+    );
+    const memJson = await memRes.json();
+    expect(
+      memJson.facts.some((f: { content: string }) =>
+        f.content.includes("Q4 SLA response target is 30 minutes")
+      )
+    ).toBe(true);
+  });
+
   it("supports create, read, and owner-authenticated delete scoped to tenant", async () => {
     const createRes = await postMemoryRoute(
       new Request("http://localhost:3000/api/memory", {

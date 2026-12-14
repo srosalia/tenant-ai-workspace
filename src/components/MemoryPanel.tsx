@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock, Plus, Trash2 } from "lucide-react";
 import type {
   MemberRole,
@@ -16,7 +16,7 @@ interface MemoryPanelProps {
   busy: boolean;
   errorMessage: string | null;
   onAddFact: (category: MemoryCategory, content: string) => Promise<void>;
-  onDeleteFact: (factId: string) => Promise<void>;
+  onDeleteFact: (factId: string) => Promise<boolean>;
 }
 
 const CATEGORIES: Array<{ value: MemoryCategory; label: string }> = [
@@ -38,13 +38,35 @@ export function MemoryPanel({
 }: MemoryPanelProps) {
   const [category, setCategory] = useState<MemoryCategory>("policy");
   const [content, setContent] = useState("");
+  const [failedFactId, setFailedFactId] = useState<string | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setFailedFactId(null);
+  }, [tenant.id, role]);
+
+  useEffect(() => {
+    if (errorMessage && errorBannerRef.current) {
+      errorBannerRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [errorMessage]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = content.trim();
     if (!trimmed || busy) return;
+    setFailedFactId(null);
     await onAddFact(category, trimmed);
     setContent("");
+  }
+
+  async function handleDeleteClick(factId: string) {
+    if (busy) return;
+    const deleted = await onDeleteFact(factId);
+    setFailedFactId(deleted ? null : factId);
   }
 
   return (
@@ -65,7 +87,11 @@ export function MemoryPanel({
       </div>
 
       {errorMessage && (
-        <div className="mt-4 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-3 text-sm text-[#B42318]">
+        <div
+          ref={errorBannerRef}
+          role="alert"
+          className="mt-4 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-3 text-sm font-medium text-[#B42318]"
+        >
           {errorMessage}
         </div>
       )}
@@ -116,49 +142,60 @@ export function MemoryPanel({
           facts.map((fact) => (
             <div
               key={fact.id}
-              className="flex flex-col gap-3 rounded-xl border border-[#DCE2F0] bg-white p-4 sm:flex-row sm:items-start sm:justify-between"
+              className="rounded-xl border border-[#DCE2F0] bg-white p-4"
             >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="rounded bg-[#EEF2FF] px-2 py-0.5 font-semibold capitalize text-cobalt">
-                    {fact.category.replace("_", " ")}
-                  </span>
-                  <span
-                    className={`rounded px-2 py-0.5 font-medium ${
-                      fact.source === "chat_extracted"
-                        ? "bg-mint text-ink"
-                        : "bg-paper text-[#4C5C82]"
-                    }`}
-                  >
-                    {fact.source === "chat_extracted"
-                      ? "Extracted from chat"
-                      : fact.source === "seed"
-                        ? "Seeded"
-                        : "Manual"}
-                  </span>
-                  <span className="font-mono text-[11px] text-[#6B7A9E]">
-                    {fact.id}
-                  </span>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded bg-[#EEF2FF] px-2 py-0.5 font-semibold capitalize text-cobalt">
+                      {fact.category.replace("_", " ")}
+                    </span>
+                    <span
+                      className={`rounded px-2 py-0.5 font-medium ${
+                        fact.source === "chat_extracted"
+                          ? "bg-mint text-ink"
+                          : "bg-paper text-[#4C5C82]"
+                      }`}
+                    >
+                      {fact.source === "chat_extracted"
+                        ? "Extracted from chat"
+                        : fact.source === "seed"
+                          ? "Seeded"
+                          : "Manual"}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#6B7A9E]">
+                      {fact.id}
+                    </span>
+                  </div>
+                  <p className="text-sm leading-relaxed text-ink">
+                    {fact.content}
+                  </p>
                 </div>
-                <p className="text-sm leading-relaxed text-ink">
-                  {fact.content}
-                </p>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleDeleteClick(fact.id)}
+                  title={
+                    role === "owner"
+                      ? "Delete memory fact"
+                      : "Members cannot delete facts (triggers 403 RBAC check)"
+                  }
+                  className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#DCE2F0] bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-[#F04438] hover:text-[#B42318] disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onDeleteFact(fact.id)}
-                title={
-                  role === "owner"
-                    ? "Delete memory fact"
-                    : "Members cannot delete facts (triggers 403 RBAC check)"
-                }
-                className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#DCE2F0] bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-[#F04438] hover:text-[#B42318] disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </button>
+              {failedFactId === fact.id && errorMessage && (
+                <p
+                  role="alert"
+                  className="mt-2.5 rounded-lg border border-[#FECDCA] bg-[#FEF3F2] px-3 py-2 text-xs font-medium text-[#B42318]"
+                >
+                  {errorMessage}
+                </p>
+              )}
             </div>
           ))
         )}

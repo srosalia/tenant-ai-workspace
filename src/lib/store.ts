@@ -80,7 +80,7 @@ export interface IsolationProbeResult {
   policy: string;
   actorTenantId: string;
   targetTenantId: string;
-  attemptedTargetFactId: string | null;
+  attemptedTargetResource: string;
   checkedAt: string;
 }
 
@@ -560,7 +560,7 @@ export class LocalDemoStore implements WorkspaceStore {
         policy: "rls_tenant_scope_guard",
         actorTenantId: actor.tenantId,
         targetTenantId,
-        attemptedTargetFactId: targetFact?.id ?? null,
+        attemptedTargetResource: "[redacted-foreign-resource]",
         checkedAt,
       };
     } catch (error) {
@@ -573,7 +573,7 @@ export class LocalDemoStore implements WorkspaceStore {
           policy: "memory_facts_select_tenant / rls_tenant_scope_guard",
           actorTenantId: actor.tenantId,
           targetTenantId,
-          attemptedTargetFactId: targetFact?.id ?? null,
+          attemptedTargetResource: "[redacted-foreign-resource]",
           checkedAt,
         };
       }
@@ -1107,7 +1107,7 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
         policy: "memory_facts_select_tenant",
         actorTenantId: actor.tenantId,
         targetTenantId,
-        attemptedTargetFactId: null,
+        attemptedTargetResource: "[redacted-foreign-resource]",
         checkedAt,
       };
     } catch (error) {
@@ -1120,7 +1120,7 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
           policy: "memory_facts_select_tenant / rls_tenant_scope_guard",
           actorTenantId: actor.tenantId,
           targetTenantId,
-          attemptedTargetFactId: null,
+          attemptedTargetResource: "[redacted-foreign-resource]",
           checkedAt,
         };
       }

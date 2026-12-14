@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,9 +19,16 @@ interface ChatPanelProps {
   sending: boolean;
   quotaBlockedMessage: string | null;
   errorMessage: string | null;
-  onSendPrompt: (prompt: string) => Promise<void>;
+  onSendPrompt: (prompt: string) => Promise<boolean>;
   onGoToBilling: () => void;
 }
+
+const TENANT_PLACEHOLDERS: Record<string, string> = {
+  "tenant-northstar":
+    'Ask Northstar Logistics AI or write "Remember: our Q4 SLA response target is 30 minutes."',
+  "tenant-solstice":
+    'Ask Solstice Commerce AI or write "Remember: our Q4 promo cap is 15%."',
+};
 
 const QUICK_PROMPTS: Record<string, string[]> = {
   "tenant-northstar": [
@@ -48,16 +55,37 @@ export function ChatPanel({
   onGoToBilling,
 }: ChatPanelProps) {
   const [prompt, setPrompt] = useState("");
+  const messagesFeedRef = useRef<HTMLDivElement>(null);
   const memoryMap = new Map(memories.map((fact) => [fact.id, fact]));
   const suggestions =
     QUICK_PROMPTS[tenant.id] ?? QUICK_PROMPTS["tenant-northstar"];
+  const inputPlaceholder =
+    TENANT_PLACEHOLDERS[tenant.id] ??
+    `Ask ${tenant.name}'s AI or write "Remember: ..." to save a rule.`;
+
+  useEffect(() => {
+    const feed = messagesFeedRef.current;
+    if (feed) {
+      feed.scrollTop = feed.scrollHeight;
+    }
+  }, [messages, tenant.id]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = prompt.trim();
     if (!trimmed || sending) return;
-    setPrompt("");
-    await onSendPrompt(trimmed);
+    const succeeded = await onSendPrompt(trimmed);
+    if (succeeded) {
+      setPrompt("");
+    }
+  }
+
+  async function handleQuickPrompt(text: string) {
+    if (sending) return;
+    const succeeded = await onSendPrompt(text);
+    if (!succeeded && !prompt.trim()) {
+      setPrompt(text);
+    }
   }
 
   return (
@@ -113,7 +141,10 @@ export function ChatPanel({
       )}
 
       {/* Messages Feed */}
-      <div className="mt-4 flex max-h-[460px] flex-col gap-3 overflow-y-auto pr-1">
+      <div
+        ref={messagesFeedRef}
+        className="mt-4 flex max-h-[460px] flex-col gap-3 overflow-y-auto pr-1"
+      >
         {messages.map((msg) => {
           const isUser = msg.role === "user";
           const applied = msg.appliedMemoryIds
@@ -213,7 +244,7 @@ export function ChatPanel({
               key={text}
               type="button"
               disabled={sending}
-              onClick={() => onSendPrompt(text)}
+              onClick={() => handleQuickPrompt(text)}
               className="rounded-lg border border-[#DCE2F0] bg-paper px-3 py-1.5 text-left text-xs font-medium text-ink transition hover:border-cobalt hover:bg-white disabled:opacity-50"
             >
               {text}
@@ -228,7 +259,7 @@ export function ChatPanel({
           type="text"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder={`Ask ${tenant.name}'s AI or write "Remember: our Q4 promo cap is 15%"`}
+          placeholder={inputPlaceholder}
           className="flex-1 rounded-lg border border-[#CBD5E8] bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-[#7A89AC] focus:border-cobalt focus:outline-none"
         />
         <button

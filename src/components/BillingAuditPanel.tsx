@@ -220,7 +220,8 @@ export function BillingAuditPanel({
                     blocked: isolationProbe.blocked,
                     actorTenantId: isolationProbe.actorTenantId,
                     targetTenantId: isolationProbe.targetTenantId,
-                    attemptedTargetFactId: isolationProbe.attemptedTargetFactId,
+                    attemptedTargetResource:
+                      isolationProbe.attemptedTargetResource,
                     policy: isolationProbe.policy,
                   },
                   null,
