@@ -1,0 +1,263 @@
+import type { StoreSnapshot } from "./types";
+
+export const CREDIT_COST_PER_MESSAGE = 10;
+export const PRO_PLAN_CREDIT_LIMIT = 5000;
+export const PRO_PLAN_PRICE_CENTS = 4900;
+export const FREE_PLAN_CREDIT_LIMIT = 50;
+
+export function createSeedSnapshot(): StoreSnapshot {
+  const baseTime = "2026-04-01T09:00:00.000Z";
+
+  return {
+    tenants: [
+      {
+        id: "tenant-northstar",
+        slug: "northstar-logistics",
+        name: "Northstar Logistics",
+        industry: "Cold-Chain Freight",
+        plan: "pro",
+        creditLimit: PRO_PLAN_CREDIT_LIMIT,
+        creditsUsed: 320,
+        stripeCustomerId: "cus_demo_northstar_001",
+        stripeSubscriptionId: "sub_demo_northstar_pro",
+        createdAt: baseTime,
+        updatedAt: baseTime,
+      },
+      {
+        id: "tenant-solstice",
+        slug: "solstice-commerce",
+        name: "Solstice Commerce",
+        industry: "D2C Home & Skincare",
+        plan: "free",
+        creditLimit: FREE_PLAN_CREDIT_LIMIT,
+        creditsUsed: 30,
+        stripeCustomerId: "cus_demo_solstice_002",
+        stripeSubscriptionId: null,
+        createdAt: baseTime,
+        updatedAt: baseTime,
+      },
+    ],
+    memberships: [
+      {
+        id: "mem-ns-owner",
+        tenantId: "tenant-northstar",
+        userId: "user-northstar-owner",
+        email: "maya@northstarlogistics.example",
+        role: "owner",
+        createdAt: baseTime,
+      },
+      {
+        id: "mem-ns-member",
+        tenantId: "tenant-northstar",
+        userId: "user-northstar-member",
+        email: "devon@northstarlogistics.example",
+        role: "member",
+        createdAt: baseTime,
+      },
+      {
+        id: "mem-sc-owner",
+        tenantId: "tenant-solstice",
+        userId: "user-solstice-owner",
+        email: "elena@solsticecommerce.example",
+        role: "owner",
+        createdAt: baseTime,
+      },
+      {
+        id: "mem-sc-member",
+        tenantId: "tenant-solstice",
+        userId: "user-solstice-member",
+        email: "omar@solsticecommerce.example",
+        role: "member",
+        createdAt: baseTime,
+      },
+    ],
+    memoryFacts: [
+      {
+        id: "fact-ns-1",
+        tenantId: "tenant-northstar",
+        category: "brand_voice",
+        content:
+          "Use direct, executive B2B language. Lead with concrete SLA metrics and avoid marketing hype.",
+        source: "seed",
+        createdBy: "user-northstar-owner",
+        createdAt: "2026-04-01T09:05:00.000Z",
+        updatedAt: "2026-04-01T09:05:00.000Z",
+      },
+      {
+        id: "fact-ns-2",
+        tenantId: "tenant-northstar",
+        category: "operations",
+        content:
+          "Cold-chain fleet maintains 99.4% on-time arrival across Chicago, Seattle, and Dallas hubs.",
+        source: "seed",
+        createdBy: "user-northstar-owner",
+        createdAt: "2026-04-01T09:10:00.000Z",
+        updatedAt: "2026-04-01T09:10:00.000Z",
+      },
+      {
+        id: "fact-ns-3",
+        tenantId: "tenant-northstar",
+        category: "policy",
+        content:
+          "Temperature excursions over 2C trigger an automated 15-minute escalation to enterprise accounts.",
+        source: "seed",
+        createdBy: "user-northstar-owner",
+        createdAt: "2026-04-01T09:15:00.000Z",
+        updatedAt: "2026-04-01T09:15:00.000Z",
+      },
+      {
+        id: "fact-sc-1",
+        tenantId: "tenant-solstice",
+        category: "brand_voice",
+        content:
+          "Write warm, crisp consumer copy for modern home rituals. Keep sentences short and clear.",
+        source: "seed",
+        createdBy: "user-solstice-owner",
+        createdAt: "2026-04-01T09:06:00.000Z",
+        updatedAt: "2026-04-01T09:06:00.000Z",
+      },
+      {
+        id: "fact-sc-2",
+        tenantId: "tenant-solstice",
+        category: "pricing",
+        content:
+          "Free standard shipping applies on orders over $75. First-order welcome code is SOLSTICE10.",
+        source: "seed",
+        createdBy: "user-solstice-owner",
+        createdAt: "2026-04-01T09:12:00.000Z",
+        updatedAt: "2026-04-01T09:12:00.000Z",
+      },
+      {
+        id: "fact-sc-3",
+        tenantId: "tenant-solstice",
+        category: "policy",
+        content:
+          "Returns are free within 30 days on unopened skincare bundles. Never promise overnight delivery on weekends.",
+        source: "seed",
+        createdBy: "user-solstice-owner",
+        createdAt: "2026-04-01T09:18:00.000Z",
+        updatedAt: "2026-04-01T09:18:00.000Z",
+      },
+    ],
+    chatThreads: [
+      {
+        id: "thread-ns-main",
+        tenantId: "tenant-northstar",
+        title: "Enterprise SLA & Fleet Messaging",
+        createdBy: "user-northstar-owner",
+        createdAt: "2026-04-02T10:00:00.000Z",
+        updatedAt: "2026-04-02T10:01:00.000Z",
+      },
+      {
+        id: "thread-sc-main",
+        tenantId: "tenant-solstice",
+        title: "Autumn Launch Campaign Copy",
+        createdBy: "user-solstice-owner",
+        createdAt: "2026-04-02T11:00:00.000Z",
+        updatedAt: "2026-04-02T11:01:00.000Z",
+      },
+    ],
+    chatMessages: [
+      {
+        id: "msg-ns-1",
+        tenantId: "tenant-northstar",
+        threadId: "thread-ns-main",
+        role: "user",
+        content: "Summarize our cold-chain reliability pitch for a hospital supply buyer.",
+        provider: null,
+        appliedMemoryIds: [],
+        extractedMemoryIds: [],
+        creditsCharged: 0,
+        createdAt: "2026-04-02T10:00:00.000Z",
+      },
+      {
+        id: "msg-ns-2",
+        tenantId: "tenant-northstar",
+        threadId: "thread-ns-main",
+        role: "assistant",
+        content:
+          "Northstar Logistics delivers medical and cold-chain freight with a 99.4% on-time arrival rate across our Chicago, Seattle, and Dallas hubs. If any shipment exceeds a 2C temperature threshold, our operations team initiates an automated 15-minute escalation to your account lead.",
+        provider: "demo",
+        appliedMemoryIds: ["fact-ns-1", "fact-ns-2", "fact-ns-3"],
+        extractedMemoryIds: [],
+        creditsCharged: CREDIT_COST_PER_MESSAGE,
+        createdAt: "2026-04-02T10:01:00.000Z",
+      },
+      {
+        id: "msg-sc-1",
+        tenantId: "tenant-solstice",
+        threadId: "thread-sc-main",
+        role: "user",
+        content: "Write a short cart banner reminding shoppers about shipping and first-order perks.",
+        provider: null,
+        appliedMemoryIds: [],
+        extractedMemoryIds: [],
+        creditsCharged: 0,
+        createdAt: "2026-04-02T11:00:00.000Z",
+      },
+      {
+        id: "msg-sc-2",
+        tenantId: "tenant-solstice",
+        threadId: "thread-sc-main",
+        role: "assistant",
+        content:
+          "Enjoy free standard shipping on orders over $75. New to Solstice Commerce? Apply code SOLSTICE10 at checkout for 10% off your first ritual bundle, backed by free 30-day returns on unopened items.",
+        provider: "demo",
+        appliedMemoryIds: ["fact-sc-1", "fact-sc-2", "fact-sc-3"],
+        extractedMemoryIds: [],
+        creditsCharged: CREDIT_COST_PER_MESSAGE,
+        createdAt: "2026-04-02T11:01:00.000Z",
+      },
+    ],
+    usageLedger: [
+      {
+        id: "led-ns-1",
+        tenantId: "tenant-northstar",
+        actorUserId: "user-northstar-owner",
+        action: "plan_upgrade_grant",
+        creditsDelta: PRO_PLAN_CREDIT_LIMIT,
+        balanceAfter: PRO_PLAN_CREDIT_LIMIT,
+        metadata: { plan: "pro", note: "Initial Pro plan allocation" },
+        createdAt: "2026-04-01T09:00:00.000Z",
+      },
+      {
+        id: "led-ns-2",
+        tenantId: "tenant-northstar",
+        actorUserId: "user-northstar-owner",
+        action: "chat_completion",
+        creditsDelta: -CREDIT_COST_PER_MESSAGE,
+        balanceAfter: 4680,
+        metadata: { threadId: "thread-ns-main", provider: "demo" },
+        createdAt: "2026-04-02T10:01:00.000Z",
+      },
+      {
+        id: "led-sc-1",
+        tenantId: "tenant-solstice",
+        actorUserId: "user-solstice-owner",
+        action: "chat_completion",
+        creditsDelta: -CREDIT_COST_PER_MESSAGE,
+        balanceAfter: 20,
+        metadata: { threadId: "thread-sc-main", provider: "demo" },
+        createdAt: "2026-04-02T11:01:00.000Z",
+      },
+    ],
+    billingEvents: [
+      {
+        id: "be-ns-seed",
+        eventId: "evt_demo_northstar_pro_initial",
+        tenantId: "tenant-northstar",
+        eventType: "checkout.session.completed",
+        provider: "demo_stripe",
+        amountCents: PRO_PLAN_PRICE_CENTS,
+        creditsGranted: PRO_PLAN_CREDIT_LIMIT,
+        signatureVerified: true,
+        payload: {
+          plan: "pro",
+          customer: "cus_demo_northstar_001",
+          subscription: "sub_demo_northstar_pro",
+        },
+        processedAt: "2026-04-01T09:00:00.000Z",
+      },
+    ],
+  };
+}
