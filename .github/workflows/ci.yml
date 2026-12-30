@@ -31,3 +31,34 @@ jobs:
 
       - name: Build production app
         run: npm run build
+
+  rls:
+    name: Restricted-role SQL isolation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: isolation_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d isolation_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply schema and test policies with synthetic tenants
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: disposable-ci-only
+          PGDATABASE: isolation_test
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/001_multi_tenant_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation.sql
