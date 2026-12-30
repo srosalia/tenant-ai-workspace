@@ -78,14 +78,14 @@ Copy `.env.example` to `.env.local` to add live keys.
 ## Database Schema & SQL RLS Tests
 
 - **Schema & Policies:** [`supabase/migrations/001_multi_tenant_schema.sql`](supabase/migrations/001_multi_tenant_schema.sql) creates `tenants`, `memberships`, `memory_facts`, `chat_threads`, `chat_messages`, `usage_ledger`, and `billing_events`. Every tenant table turns on `ENABLE` and `FORCE ROW LEVEL SECURITY` using `public.auth_tenant_ids()` and `public.auth_is_tenant_owner(tenant_id)`.
-- **SQL isolation suite:** [`rls_isolation.sql`](supabase/tests/rls_isolation.sql) uses a restricted `NOBYPASSRLS` test role and simulates the actor with `app.current_user_id` inside a rolled-back transaction. It checks own-tenant memory visibility, cross-tenant reads, inserts, updates and deletes for memory facts, cross-tenant reads and inserts for chat messages and usage entries, and the member restriction on deleting memory facts.
-- **CI coverage:** [CI](.github/workflows/ci.yml) runs type checking, Vitest and the build. The [isolation tests](tests/isolation.test.ts) use an in-memory demo store. The SQL suite runs separately and does not exercise an authenticated API request.
+- **SQL isolation suite:** [The test](supabase/tests/rls_isolation.sql) checks the effective role, active RLS and visibility of own and foreign rows across all seven tables in both directions. Owner controls cover memory inserts, updates and deletes plus message, usage and billing inserts. The suite checks corresponding foreign operations and verifies that a member can read a fact but cannot delete it or insert a billing event.
+- **CI coverage:** [CI](.github/workflows/ci.yml) runs a separate PostgreSQL 16 job alongside type checking, Vitest and the build. It applies the migration and seeds synthetic data as the database administrator. Policy assertions run under a temporary non-superuser role with `NOBYPASSRLS` and simulated identity via `app.current_user_id`. The transaction rolls back the role and fixtures. The [Vitest isolation tests](tests/isolation.test.ts) use an in-memory store. Neither test path verifies an authenticated API request.
 
-Run the SQL suite in a disposable PostgreSQL or Supabase test database with synthetic data:
+Use an empty, disposable PostgreSQL database with an administrator role for setup. The migration persists in this database. The test rejects an existing `rls_test_user` or colliding fixture IDs.
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/001_multi_tenant_schema.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation.sql
+psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/001_multi_tenant_schema.sql
+psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation.sql
 ```
 
 ## API Endpoints
