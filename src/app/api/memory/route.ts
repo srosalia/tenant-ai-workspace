@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError, resolveActorContext } from "@/lib/context";
+import { handleApiError, workspace } from "@/lib/context";
 import { ValidationError } from "@/lib/errors";
-import { getWorkspaceStore } from "@/lib/store";
 
 const createMemorySchema = z.object({
   category: z.enum([
@@ -17,8 +16,7 @@ const createMemorySchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
     const url = new URL(request.url);
     const requestedTenantId = url.searchParams.get("tenantId") || undefined;
 
@@ -34,8 +32,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
     const body: unknown = await request.json();
     const parsed = createMemorySchema.safeParse(body);
 

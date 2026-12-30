@@ -62,3 +62,6 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/001_multi_tenant_schema.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation.sql
+          # Simulate the platform roles in this disposable PostgreSQL service.
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/002_authenticated_workspace.sql

@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { initiateProUpgradeCheckout } from "@/lib/billing";
-import { handleApiError, resolveActorContext } from "@/lib/context";
-import { getWorkspaceStore } from "@/lib/store";
+import { handleApiError, workspace } from "@/lib/context";
 
 export async function POST(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
     const origin =
       process.env.NEXT_PUBLIC_APP_URL?.trim() ||
       new URL(request.url).origin;

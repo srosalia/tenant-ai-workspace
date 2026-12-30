@@ -1,10 +1,10 @@
+import { chatSecret } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runTenantAiCompletion } from "@/lib/ai";
-import { handleApiError, resolveActorContext } from "@/lib/context";
-import { ValidationError } from "@/lib/errors";
+import { handleApiError, workspace } from "@/lib/context";
+import { ValidationError, NotFoundError } from "@/lib/errors";
 import { CREDIT_COST_PER_MESSAGE } from "@/lib/seed";
-import { getWorkspaceStore } from "@/lib/store";
 
 const chatRequestSchema = z.object({
   prompt: z.string().trim().min(2, "Enter a prompt to send.").max(2000),
@@ -13,8 +13,7 @@ const chatRequestSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
 
     const thread = await store.ensureDefaultThread(actor);
     const [messages, memories, tenant] = await Promise.all([
@@ -37,8 +36,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
     const body: unknown = await request.json();
     const parsed = chatRequestSchema.safeParse(body);
 
@@ -48,6 +46,7 @@ export async function POST(request: Request) {
       );
     }
 
+    if (store.mode === "supabase") chatSecret();
     // 1. Enforce metered credit quota BEFORE invoking any AI provider.
     const tenant = await store.assertCreditQuota(
       actor,
@@ -57,6 +56,14 @@ export async function POST(request: Request) {
     const thread = parsed.data.threadId
       ? { id: parsed.data.threadId }
       : await store.ensureDefaultThread(actor);
+
+    if (parsed.data.threadId) {
+      // Authorize the supplied thread before loading memory or invoking a provider.
+      const threads = await store.listThreads(actor);
+      if (!threads.some(row => row.id === thread.id)) {
+        throw new NotFoundError("ChatThread", thread.id);
+      }
+    }
 
     // 2. Load strictly tenant-scoped persistent memory facts.
     const memories = await store.listMemoryFacts(actor);

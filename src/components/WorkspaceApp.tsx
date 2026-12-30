@@ -21,7 +21,8 @@ import { TopBar } from "./TopBar";
 type WorkspaceTab = "chat" | "memory" | "billing";
 
 interface WorkspaceState {
-  tenants: Tenant[];
+  tenants: Pick<Tenant, "id" | "name" | "plan">[];
+  role: MemberRole;
   activeTenant: Tenant;
   modes: RuntimeModes;
   creditCostPerMessage: number;
@@ -31,8 +32,17 @@ interface WorkspaceState {
   billingEvents: BillingEvent[];
 }
 
-export function WorkspaceApp() {
-  const [activeTenantId, setActiveTenantId] = useState<string>("tenant-northstar");
+export function WorkspaceApp({ token, initialTenant = "tenant-northstar" }: {
+  token?: string; initialTenant?: string;
+}) {
+  const [tenant, setTenant] = useState(initialTenant);
+  // Remount all tenant state, including drafts and pending fetches, on selection.
+  return <TenantView key={tenant} activeTenantId={tenant} token={token} select={setTenant} />;
+}
+
+function TenantView({ activeTenantId, token, select }: {
+  activeTenantId: string; token?: string; select: (tenant: string) => void;
+}) {
   const [activeRole, setActiveRole] = useState<MemberRole>("owner");
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("chat");
 
@@ -52,9 +62,9 @@ export function WorkspaceApp() {
     (tenantId = activeTenantId, role = activeRole): HeadersInit => ({
       "content-type": "application/json",
       "x-tenant-id": tenantId,
-      "x-user-role": role,
+      ...(token ? { authorization: "Bearer " + token } : { "x-user-role": role }),
     }),
-    [activeTenantId, activeRole]
+    [activeTenantId, activeRole, token]
   );
 
   const loadWorkspace = useCallback(
@@ -67,7 +77,8 @@ export function WorkspaceApp() {
       ]);
 
       if (!workspaceRes.ok || !chatRes.ok || !billingRes.ok) {
-        throw new Error("Could not load workspace data.");
+        setData(null);
+        throw new Error("Could not load workspace. Check membership or sign in again.");
       }
 
       const workspaceJson = await workspaceRes.json();
@@ -76,6 +87,7 @@ export function WorkspaceApp() {
 
       setData({
         tenants: workspaceJson.tenants,
+        role: workspaceJson.actor.role,
         activeTenant: workspaceJson.activeTenant,
         modes: workspaceJson.modes,
         creditCostPerMessage: workspaceJson.creditCostPerMessage,
@@ -219,6 +231,7 @@ export function WorkspaceApp() {
         }
       }
 
+      if (token) return;
       const res = await fetch("/api/billing/demo-upgrade", {
         method: "POST",
         headers: actorHeaders(),
@@ -310,7 +323,7 @@ export function WorkspaceApp() {
   if (loading || !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper p-6 text-sm font-medium text-[#4C5C82]">
-        Loading multi-tenant workspace...
+        {chatError ?? "Loading multi-tenant workspace..."}
       </div>
     );
   }
@@ -323,9 +336,9 @@ export function WorkspaceApp() {
       <TopBar
         tenants={data.tenants}
         activeTenant={data.activeTenant}
-        activeRole={activeRole}
+        activeRole={data.role}
         modes={data.modes}
-        onSelectTenant={setActiveTenantId}
+        onSelectTenant={(id) => { if (!busy) select(id); }}
         onSelectRole={setActiveRole}
       />
 
@@ -392,7 +405,7 @@ export function WorkspaceApp() {
         {activeTab === "memory" && (
           <MemoryPanel
             tenant={data.activeTenant}
-            role={activeRole}
+            role={data.role}
             facts={data.memories}
             busy={busy}
             errorMessage={memoryError}
@@ -405,7 +418,7 @@ export function WorkspaceApp() {
           <BillingAuditPanel
             tenant={data.activeTenant}
             otherTenant={otherTenant}
-            role={activeRole}
+            role={data.role}
             billingMode={data.modes.billing}
             storeMode={data.modes.store}
             usageLedger={data.usageLedger}

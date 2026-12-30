@@ -20,7 +20,7 @@ import type {
 
 interface BillingAuditPanelProps {
   tenant: Tenant;
-  otherTenant: Tenant | null;
+  otherTenant: Pick<Tenant, "id" | "name" | "plan"> | null;
   role: MemberRole;
   billingMode: BillingMode;
   storeMode: StoreMode;
@@ -83,7 +83,7 @@ export function BillingAuditPanel({
               <p className="mt-1 text-sm text-[#4C5C82]">
                 {billingMode === "stripe"
                   ? "Live/Test Stripe Checkout is active. Upgrades complete via signed webhook."
-                  : "Demo Checkout Mode signs a real HMAC-SHA256 Stripe webhook locally."}
+                  : billingMode === "disabled" ? "Checkout is unavailable." : "Demo Checkout Mode signs a real HMAC-SHA256 Stripe webhook locally."}
               </p>
             </div>
             <span
@@ -119,7 +119,7 @@ export function BillingAuditPanel({
           </div>
 
           <div className="mt-5 flex flex-wrap gap-2.5">
-            {tenant.plan === "free" ? (
+            {tenant.plan === "free" ? billingMode === "disabled" || (storeMode !== "demo_local" && role !== "owner") ? null : (
               <button
                 type="button"
                 disabled={busy}
@@ -161,7 +161,7 @@ export function BillingAuditPanel({
             )}
           </div>
 
-          {role === "member" && tenant.plan === "free" && (
+          {storeMode === "demo_local" && role === "member" && tenant.plan === "free" && (
             <p className="mt-3 text-xs text-[#5B6B90]">
               Only an <span className="font-semibold text-ink">Owner</span> can
               upgrade a plan. Clicking Upgrade as a Member demonstrates the HTTP
@@ -170,7 +170,7 @@ export function BillingAuditPanel({
           )}
         </section>
 
-        {/* Cross-Tenant Isolation Audit Card */}
+        {storeMode === "demo_local" && (
         <section className="rounded-xl border border-[#DCE2F0] bg-white p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -236,6 +236,7 @@ export function BillingAuditPanel({
             </p>
           )}
         </section>
+        )}
       </div>
 
       {/* Ledgers Grid */}

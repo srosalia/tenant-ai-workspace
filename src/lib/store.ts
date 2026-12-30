@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestClient } from "@supabase/postgrest-js";
 import {
   NotFoundError,
   QuotaExceededError,
@@ -13,7 +13,7 @@ import {
   createSeedSnapshot,
   PRO_PLAN_CREDIT_LIMIT,
 } from "./seed";
-import { getSupabaseServerClient, isSupabaseConfigured } from "./supabase";
+import { chatSecret, demoMode } from "./supabase";
 import type {
   ActorContext,
   AiProviderMode,
@@ -86,7 +86,7 @@ export interface IsolationProbeResult {
 
 export interface WorkspaceStore {
   readonly mode: StoreMode;
-  listDemoTenants(): Promise<Tenant[]>;
+  listVisibleTenants(): Promise<Pick<Tenant, "id" | "name" | "plan">[]>;
   getTenant(actor: ActorContext): Promise<Tenant>;
   getTenantByIdInternal(tenantId: string): Promise<Tenant | null>;
   listMemoryFacts(
@@ -187,7 +187,7 @@ export class LocalDemoStore implements WorkspaceStore {
     }
   }
 
-  async listDemoTenants(): Promise<Tenant[]> {
+  async listVisibleTenants(): Promise<Tenant[]> {
     return this.snapshot.tenants.map((t) => ({ ...t }));
   }
 
@@ -588,14 +588,14 @@ export class LocalDemoStore implements WorkspaceStore {
 }
 
 /**
- * Ready-to-wire Supabase repository matching supabase/migrations/001_multi_tenant_schema.sql.
+ * Per-request repository. Only the signed webhook handler supplies a billing client.
  * Enforces explicit tenant scoping in application queries alongside PostgreSQL RLS policies.
  */
 export class SupabaseWorkspaceStore implements WorkspaceStore {
   public readonly mode: StoreMode = "supabase";
-  private readonly client: SupabaseClient;
+  private readonly client: PostgrestClient;
 
-  constructor(client: SupabaseClient) {
+  constructor(client: PostgrestClient) {
     this.client = client;
   }
 
@@ -632,13 +632,13 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     };
   }
 
-  async listDemoTenants(): Promise<Tenant[]> {
+  async listVisibleTenants() {
     const { data, error } = await this.client
       .from("tenants")
-      .select("*")
+      .select("id,name,plan")
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
-    return (data ?? []).map((row) => this.mapTenant(row));
+    return data ?? [];
   }
 
   async getTenant(actor: ActorContext): Promise<Tenant> {
@@ -715,6 +715,7 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     const { data, error } = await this.client
       .from("memory_facts")
       .select("id, tenant_id")
+      .eq("tenant_id", actor.tenantId)
       .eq("id", factId)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -723,11 +724,12 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     assertTenantScope(actor.tenantId, String(data.tenant_id), "memory_fact");
     assertOwnerRole(actor.role, "delete memory fact");
 
-    const { error: deleteError } = await this.client
+    const { data: deleted, error: deleteError } = await this.client
       .from("memory_facts")
       .delete()
       .eq("id", factId)
-      .eq("tenant_id", actor.tenantId);
+      .eq("tenant_id", actor.tenantId).select("id").maybeSingle();
+    if (!deleted && !deleteError) throw new NotFoundError("MemoryFact", factId);
     if (deleteError) throw new Error(deleteError.message);
     return { deletedId: factId };
   }
@@ -756,6 +758,7 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     const { data: thread, error: threadErr } = await this.client
       .from("chat_threads")
       .select("id, tenant_id")
+      .eq("tenant_id", actor.tenantId)
       .eq("id", threadId)
       .maybeSingle();
     if (threadErr) throw new Error(threadErr.message);
@@ -843,114 +846,16 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     tenant: Tenant;
     ledgerEntry: UsageLedgerEntry;
   }> {
-    const tenant = await this.assertCreditQuota(actor, input.creditsCharged);
-    const extractedFacts: MemoryFact[] = [];
-    for (const candidate of input.extractedMemories) {
-      const created = await this.createMemoryFact(actor, {
-        category: candidate.category,
-        content: candidate.content,
-        source: "chat_extracted",
-      });
-      extractedFacts.push(created);
-    }
-
-    const userTimestamp = new Date().toISOString();
-    const assistantTimestamp = new Date(Date.now() + 5).toISOString();
-    const userMsgId = makeId("msg");
-    const assistantMsgId = makeId("msg");
-
-    const { error: msgErr } = await this.client.from("chat_messages").insert([
-      {
-        id: userMsgId,
-        tenant_id: actor.tenantId,
-        thread_id: input.threadId,
-        role: "user",
-        content: input.userPrompt,
-        provider: null,
-        applied_memory_ids: [],
-        extracted_memory_ids: [],
-        credits_charged: 0,
-        created_at: userTimestamp,
-      },
-      {
-        id: assistantMsgId,
-        tenant_id: actor.tenantId,
-        thread_id: input.threadId,
-        role: "assistant",
-        content: input.assistantReply,
-        provider: input.provider,
-        applied_memory_ids: input.appliedMemoryIds,
-        extracted_memory_ids: extractedFacts.map((f) => f.id),
-        credits_charged: input.creditsCharged,
-        created_at: assistantTimestamp,
-      },
-    ]);
-    if (msgErr) throw new Error(msgErr.message);
-
-    const newCreditsUsed = tenant.creditsUsed + input.creditsCharged;
-    const balanceAfter = Math.max(0, tenant.creditLimit - newCreditsUsed);
-
-    const { error: tenantErr } = await this.client
-      .from("tenants")
-      .update({ credits_used: newCreditsUsed, updated_at: assistantTimestamp })
-      .eq("id", actor.tenantId);
-    if (tenantErr) throw new Error(tenantErr.message);
-
-    const ledgerId = makeId("led");
-    const { error: ledgerErr } = await this.client.from("usage_ledger").insert({
-      id: ledgerId,
-      tenant_id: actor.tenantId,
-      actor_user_id: actor.userId,
-      action: "chat_completion",
-      credits_delta: -input.creditsCharged,
-      balance_after: balanceAfter,
-      metadata: { threadId: input.threadId, provider: input.provider },
-      created_at: assistantTimestamp,
+    const { data, error } = await this.client.rpc("workspace_chat", {
+      p_tenant: actor.tenantId, p_input: input, p_writer: chatSecret(),
     });
-    if (ledgerErr) throw new Error(ledgerErr.message);
-
-    return {
-      userMessage: {
-        id: userMsgId,
-        tenantId: actor.tenantId,
-        threadId: input.threadId,
-        role: "user",
-        content: input.userPrompt,
-        provider: null,
-        appliedMemoryIds: [],
-        extractedMemoryIds: [],
-        creditsCharged: 0,
-        createdAt: userTimestamp,
-      },
-      assistantMessage: {
-        id: assistantMsgId,
-        tenantId: actor.tenantId,
-        threadId: input.threadId,
-        role: "assistant",
-        content: input.assistantReply,
-        provider: input.provider,
-        appliedMemoryIds: input.appliedMemoryIds,
-        extractedMemoryIds: extractedFacts.map((f) => f.id),
-        creditsCharged: input.creditsCharged,
-        createdAt: assistantTimestamp,
-      },
-      extractedFacts,
-      tenant: {
-        ...tenant,
-        creditsUsed: newCreditsUsed,
-        updatedAt: assistantTimestamp,
-      },
-      ledgerEntry: {
-        id: ledgerId,
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: "chat_completion",
-        creditsDelta: -input.creditsCharged,
-        balanceAfter,
-        metadata: { threadId: input.threadId, provider: input.provider },
-        createdAt: assistantTimestamp,
-      },
-    };
+    if (error?.code === "PT402") {
+      const tenant = await this.getTenant(actor);
+      throw new QuotaExceededError(tenant.id, tenant.creditsUsed, tenant.creditLimit, input.creditsCharged);
+    }
+    if (error?.code === "42501") throw new NotFoundError("ChatThread", input.threadId);
+    if (error || !data) throw new Error("Chat transaction failed");
+    return { ...data, tenant: this.mapTenant(data.tenant) };
   }
 
   async listUsageLedger(actor: ActorContext): Promise<UsageLedgerEntry[]> {
@@ -998,98 +903,9 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
     event: BillingEvent;
     tenant: Tenant;
   }> {
-    const tenant = await this.getTenantByIdInternal(input.tenantId);
-    if (!tenant) throw new NotFoundError("Tenant", input.tenantId);
-
-    const { data: existing } = await this.client
-      .from("billing_events")
-      .select("*")
-      .eq("event_id", input.eventId)
-      .maybeSingle();
-
-    if (existing) {
-      return {
-        status: "duplicate_ignored",
-        event: {
-          id: String(existing.id),
-          eventId: String(existing.event_id),
-          tenantId: String(existing.tenant_id),
-          eventType: String(existing.event_type),
-          provider: existing.provider as BillingMode,
-          amountCents: Number(existing.amount_cents ?? 0),
-          creditsGranted: Number(existing.credits_granted ?? 0),
-          signatureVerified: Boolean(existing.signature_verified),
-          payload: (existing.payload as Record<string, unknown>) ?? {},
-          processedAt: String(existing.processed_at),
-        },
-        tenant,
-      };
-    }
-
-    const now = new Date().toISOString();
-    const grantedLimit = Math.max(PRO_PLAN_CREDIT_LIMIT, input.creditsGranted);
-    const subId = input.subscriptionId ?? `sub_pro_${tenant.slug}`;
-
-    const { error: updateErr } = await this.client
-      .from("tenants")
-      .update({
-        plan: "pro",
-        credit_limit: grantedLimit,
-        stripe_subscription_id: subId,
-        updated_at: now,
-      })
-      .eq("id", tenant.id);
-    if (updateErr) throw new Error(updateErr.message);
-
-    const eventIdPk = makeId("be");
-    const { error: eventErr } = await this.client.from("billing_events").insert({
-      id: eventIdPk,
-      event_id: input.eventId,
-      tenant_id: tenant.id,
-      event_type: input.eventType,
-      provider: input.provider,
-      amount_cents: input.amountCents,
-      credits_granted: grantedLimit,
-      signature_verified: input.signatureVerified,
-      payload: input.payload,
-      processed_at: now,
-    });
-    if (eventErr) throw new Error(eventErr.message);
-
-    const balanceAfter = Math.max(0, grantedLimit - tenant.creditsUsed);
-    await this.client.from("usage_ledger").insert({
-      id: makeId("led"),
-      tenant_id: tenant.id,
-      actor_user_id: "stripe-webhook",
-      action: "plan_upgrade_grant",
-      credits_delta: grantedLimit,
-      balance_after: balanceAfter,
-      metadata: { eventId: input.eventId, provider: input.provider, plan: "pro" },
-      created_at: now,
-    });
-
-    return {
-      status: "upgraded",
-      event: {
-        id: eventIdPk,
-        eventId: input.eventId,
-        tenantId: tenant.id,
-        eventType: input.eventType,
-        provider: input.provider,
-        amountCents: input.amountCents,
-        creditsGranted: grantedLimit,
-        signatureVerified: input.signatureVerified,
-        payload: input.payload,
-        processedAt: now,
-      },
-      tenant: {
-        ...tenant,
-        plan: "pro",
-        creditLimit: grantedLimit,
-        stripeSubscriptionId: subId,
-        updatedAt: now,
-      },
-    };
+    const { data, error } = await this.client.rpc("workspace_upgrade", { p_input: input });
+    if (error || !data) throw new Error("Billing transaction failed");
+    return { ...data, tenant: this.mapTenant(data.tenant) };
   }
 
   async runCrossTenantIsolationProbe(
@@ -1138,16 +954,9 @@ export class SupabaseWorkspaceStore implements WorkspaceStore {
 let singletonStore: WorkspaceStore | null = null;
 
 export function getWorkspaceStore(): WorkspaceStore {
+  if (!demoMode()) throw new Error("Demo store unavailable");
   if (singletonStore) {
     return singletonStore;
-  }
-
-  if (isSupabaseConfigured()) {
-    const client = getSupabaseServerClient();
-    if (client) {
-      singletonStore = new SupabaseWorkspaceStore(client);
-      return singletonStore;
-    }
   }
 
   singletonStore = new LocalDemoStore();

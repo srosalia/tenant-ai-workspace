@@ -9,7 +9,7 @@ export type MemoryCategory =
 export type MemorySource = "seed" | "manual" | "chat_extracted";
 export type AiProviderMode = "anthropic" | "openai" | "demo";
 export type StoreMode = "supabase" | "demo_local";
-export type BillingMode = "stripe" | "demo_stripe";
+export type BillingMode = "stripe" | "demo_stripe" | "disabled";
 
 export interface ActorContext {
   tenantId: string;

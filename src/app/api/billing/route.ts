@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
 import { getActiveBillingMode } from "@/lib/billing";
-import { handleApiError, resolveActorContext } from "@/lib/context";
+import { handleApiError, workspace } from "@/lib/context";
 import {
   CREDIT_COST_PER_MESSAGE,
   PRO_PLAN_CREDIT_LIMIT,
   PRO_PLAN_PRICE_CENTS,
 } from "@/lib/seed";
-import { getWorkspaceStore } from "@/lib/store";
 
 export async function GET(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    const { actor, store } = await workspace(request);
 
     const [tenant, usageLedger, billingEvents] = await Promise.all([
       store.getTenant(actor),
