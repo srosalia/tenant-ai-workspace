@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/srosalia/tenant-ai-workspace/actions/workflows/ci.yml/badge.svg)](https://github.com/srosalia/tenant-ai-workspace/actions/workflows/ci.yml)
 
-A multi-tenant AI SaaS starter built with Next.js 15, TypeScript, PostgreSQL Row-Level Security (RLS), tenant memory, and Stripe metered billing.
+A multi-tenant AI SaaS starter built with Next.js 15, TypeScript, PostgreSQL Row-Level Security (RLS), tenant memory, and optional Stripe subscription billing with a fixed credit limit tracked by the app.
 
 Run the zero-key demo with synthetic data. Its user and role switchers simulate identity. The separate authenticated mode verifies signed Supabase access tokens and resolves membership on each request.
 
