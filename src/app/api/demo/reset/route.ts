@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/context";
+import { requireDemo, handleApiError } from "@/lib/context";
 import { getWorkspaceStore } from "@/lib/store";
 
 export async function POST() {
   try {
+    requireDemo();
     const store = getWorkspaceStore();
     await store.reset();
     return NextResponse.json({

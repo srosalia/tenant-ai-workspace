@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError, resolveActorContext } from "@/lib/context";
+import { requireDemo, handleApiError, workspace } from "@/lib/context";
 import { ValidationError } from "@/lib/errors";
-import { getWorkspaceStore } from "@/lib/store";
 
 const probeSchema = z.object({
   targetTenantId: z.string().trim().min(1),
@@ -10,8 +9,8 @@ const probeSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const actor = resolveActorContext(request);
-    const store = getWorkspaceStore();
+    requireDemo();
+    const { actor, store } = await workspace(request);
     const body: unknown = await request.json();
     const parsed = probeSchema.safeParse(body);
 

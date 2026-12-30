@@ -4,8 +4,8 @@ import {
   buildSignedCheckoutWebhook,
   processStripeWebhook,
 } from "@/lib/billing";
-import { handleApiError, resolveActorContext } from "@/lib/context";
-import { assertOwnerRole, getWorkspaceStore } from "@/lib/store";
+import { requireDemo, handleApiError, workspace } from "@/lib/context";
+import { assertOwnerRole } from "@/lib/store";
 
 const demoUpgradeSchema = z
   .object({
@@ -20,7 +20,8 @@ const demoUpgradeSchema = z
  */
 export async function POST(request: Request) {
   try {
-    const actor = resolveActorContext(request);
+    requireDemo();
+    const { actor, store } = await workspace(request);
     assertOwnerRole(actor.role, "upgrade tenant plan");
 
     let replayEventId: string | undefined;
@@ -34,7 +35,6 @@ export async function POST(request: Request) {
       // Empty request body is valid for a fresh upgrade.
     }
 
-    const store = getWorkspaceStore();
     await store.getTenant(actor);
 
     const signed = buildSignedCheckoutWebhook({

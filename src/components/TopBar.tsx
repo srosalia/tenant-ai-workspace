@@ -11,7 +11,7 @@ import {
 import type { MemberRole, RuntimeModes, Tenant } from "@/lib/types";
 
 interface TopBarProps {
-  tenants: Tenant[];
+  tenants: Pick<Tenant, "id" | "name" | "plan">[];
   activeTenant: Tenant;
   activeRole: MemberRole;
   modes: RuntimeModes;
@@ -50,7 +50,7 @@ export function TopBar({
         ? "OpenAI"
         : "Demo AI";
   const billingLabel =
-    modes.billing === "stripe" ? "Stripe Live/Test" : "Demo Billing";
+    modes.billing === "stripe" ? "Stripe Live/Test" : modes.billing === "disabled" ? "Billing off" : "Demo Billing";
 
   return (
     <header className="border-b border-[#DCE2F0] bg-white">
@@ -137,7 +137,7 @@ export function TopBar({
                 Active Role
               </span>
               <div className="inline-flex rounded-lg border border-[#DCE2F0] bg-paper p-1">
-                {(["owner", "member"] as const).map((role) => {
+                {modes.store !== "demo_local" ? activeRole : (["owner", "member"] as const).map((role) => {
                   const selected = role === activeRole;
                   return (
                     <button

@@ -1,3 +1,4 @@
+import { demoMode, unavailable } from "./supabase";
 import crypto from "node:crypto";
 import Stripe from "stripe";
 import {
@@ -15,13 +16,16 @@ const DEFAULT_DEMO_WEBHOOK_SECRET = "whsec_demo_tenant_ai_workspace_local";
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 
 export function getActiveBillingMode(): BillingMode {
-  return process.env.STRIPE_SECRET_KEY?.trim() ? "stripe" : "demo_stripe";
+  if (demoMode()) return "demo_stripe";
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  return process.env.STRIPE_SECRET_KEY?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+    && process.env.NEXT_PUBLIC_APP_URL?.trim() && secret && secret !== DEFAULT_DEMO_WEBHOOK_SECRET
+    ? "stripe" : "disabled";
 }
 
 export function getWebhookSecret(): string {
-  return (
-    process.env.STRIPE_WEBHOOK_SECRET?.trim() || DEFAULT_DEMO_WEBHOOK_SECRET
-  );
+  if (getActiveBillingMode() === "disabled") unavailable();
+  return process.env.STRIPE_WEBHOOK_SECRET?.trim() || DEFAULT_DEMO_WEBHOOK_SECRET;
 }
 
 /**
@@ -123,6 +127,7 @@ export async function initiateProUpgradeCheckout(params: {
   const tenant = await params.store.getTenant(params.actor);
   const mode = getActiveBillingMode();
 
+  if (mode === "disabled") unavailable();
   if (mode === "stripe") {
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!.trim());
     const priceId = process.env.STRIPE_PRO_PRICE_ID?.trim();
@@ -183,6 +188,9 @@ export interface StripeCheckoutWebhookPayload {
     object: {
       id: string;
       amount_total?: number;
+      payment_status?: string;
+      mode?: string;
+      currency?: string;
       subscription?: string | null;
       metadata?: {
         tenantId?: string;
@@ -283,6 +291,13 @@ export async function processStripeWebhook(params: {
     session.metadata?.creditsGranted ?? PRO_PLAN_CREDIT_LIMIT
   );
   const amountCents = Number(session.amount_total ?? PRO_PLAN_PRICE_CENTS);
+
+  if (params.store.mode === "supabase" && (
+    session.payment_status !== "paid" || session.mode !== "subscription" ||
+    session.currency !== "usd" || session.amount_total !== PRO_PLAN_PRICE_CENTS ||
+    session.metadata?.plan !== "pro" || creditsGranted !== PRO_PLAN_CREDIT_LIMIT ||
+    !session.subscription
+  )) throw new ValidationError("Unexpected checkout terms.");
 
   const result = await params.store.recordBillingUpgrade({
     eventId: parsed.id,
