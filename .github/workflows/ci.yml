@@ -65,3 +65,18 @@ jobs:
           # Simulate the platform roles in this disposable PostgreSQL service.
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/002_authenticated_workspace.sql
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build isolated workspace for HTTP tests
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci
+          npm run build
+      - name: Verify synthetic sessions through Next.js, PostgREST and PostgreSQL
+        timeout-minutes: 5
+        env:
+          TEST_PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node tests/integration/isolation.mjs
